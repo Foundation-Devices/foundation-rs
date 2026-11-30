@@ -115,6 +115,7 @@ impl<'b, C> Decode<'b, C> for PassportRequest {
             while d.datatype()? != Type::Break {
                 decode_inner!();
             }
+            d.skip()?;
         }
 
         Ok(Self {
@@ -218,6 +219,7 @@ impl<'b, C> Decode<'b, C> for PassportResponse<'b> {
             while d.datatype()? != Type::Break {
                 decode_inner!();
             }
+            d.skip()?;
         }
 
         Ok(Self {
@@ -338,6 +340,55 @@ mod tests {
         const TEST_VECTOR: &str = "a201d8255083816f6064ff4046b93a85687f8f608202d902c6a30178403338633663303561633639613166623737626366333736333330383835326364336530383066653165343630346361613831623534383236653264613062643202788037393035306564663562386636343937663936626661633031333363396365663561303764613363343835613432373466646666396433616637346632393833636566386432303337663164626636613435356431356530666236346162313665333664643336353062363533323265333239303138313639633631356636610378603045022079050ec39f5bc28f64c297c3b96bc3bac380133cc29cc3af5a07c39a3c485a4274c3bdc3bfc29d3ac3b74f29c283022100c38ec3b8c392037f1dc2bf6a455d15c3a0c3bb64c2ab16c3a36dc393650b65322e32c2901816c29c615f6a";
         let mut cbor = vec![0; TEST_VECTOR.len() / 2];
         hex_decode(TEST_VECTOR.as_bytes(), &mut cbor).unwrap();
-        minicbor::decode::<'_, PassportRequest>(&cbor).unwrap();
+
+        // The challenge's entry 3 is the last item of the payload: it has to
+        // be consumed, or the request decodes with bytes left over.
+        let mut d = Decoder::new(&cbor);
+        d.decode::<PassportRequest>().unwrap();
+        assert_eq!(d.position(), cbor.len());
+    }
+
+    #[test]
+    fn indefinite_challenge_inside_indefinite_request_keeps_later_entries() {
+        const ID: &str = "2e99758548972a8e8822ad47fa1017ff72f06f3ff6a016851f45c398732bc50c";
+        const SIGNATURE: &str = "7d0a8468ed220400c0b8e6f335baa7e070ce880a37e2ac5995b9a97b809026de626da636ac7365249bb974c719edf543b52ed286646f437dc7f810cc2068375c";
+
+        let mut id = [0; 32];
+        let mut signature = [0; 64];
+        hex_decode(ID.as_bytes(), &mut id).unwrap();
+        hex_decode(SIGNATURE.as_bytes(), &mut signature).unwrap();
+        let request = PassportRequest {
+            transaction_id: Default::default(),
+            scv_challenge: Some(Challenge { id, signature }),
+            passport_model: true,
+            passport_firmware_version: false,
+        };
+
+        // {_ 2: challenge {_ 1: id, 2: signature}, 1: transaction-id, 3: model}
+        let mut e = Encoder::new(Vec::new());
+        e.begin_map().unwrap();
+        e.u8(2)
+            .unwrap()
+            .tag(Challenge::TAG)
+            .unwrap()
+            .begin_map()
+            .unwrap();
+        e.u8(1).unwrap().str(ID).unwrap();
+        e.u8(2).unwrap().str(SIGNATURE).unwrap();
+        e.end().unwrap();
+        e.u8(1).unwrap();
+        crate::cbor::uuid::encode(&request.transaction_id, &mut e, &mut ()).unwrap();
+        e.u8(3)
+            .unwrap()
+            .tag(PASSPORT_MODEL_REQUEST_TAG)
+            .unwrap()
+            .bool(true)
+            .unwrap();
+        e.end().unwrap();
+        let cbor = e.into_writer();
+
+        let mut d = Decoder::new(&cbor);
+        assert_eq!(d.decode::<PassportRequest>().unwrap(), request);
+        assert_eq!(d.position(), cbor.len());
     }
 }
