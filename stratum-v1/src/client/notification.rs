@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::limits::{check_exact, PREV_HASH_HEX_LEN};
+#[cfg(not(feature = "alloc"))]
+use crate::limits::{COINB1_MAX, COINB2_MAX, JOB_ID_MAX};
 use crate::{Error, Field, Result};
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
@@ -15,10 +17,10 @@ use super::request::Request;
 #[derive(Debug, PartialEq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Work {
-    pub job_id: tstring!(32),
+    pub job_id: tstring!(JOB_ID_MAX),
     pub prev_hash: [u8; 32],
-    pub coinb1: tvec!(u8, 128),
-    pub coinb2: tvec!(u8, 130),
+    pub coinb1: tvec!(u8, COINB1_MAX),
+    pub coinb2: tvec!(u8, COINB2_MAX),
     #[cfg(feature = "alloc")]
     pub merkle_branch: Vec<[u8; 32]>,
     #[cfg(not(feature = "alloc"))]
@@ -66,40 +68,81 @@ pub(crate) fn parse_set_version_mask(resp: &[u8]) -> Result<u32> {
     Ok(u32::from_be_bytes(v))
 }
 
+/// Decode the hex of a `mining.notify` field into `dst`.
+///
+/// A value over the capacity of `dst` is reported against `field`, in decoded
+/// bytes.
+#[cfg(not(feature = "alloc"))]
+fn decode_hex<const N: usize>(field: Field, src: &str, dst: &mut Vec<u8, N>) -> Result<()> {
+    let len = src.len() / 2;
+    dst.resize(len, 0).map_err(|_| Error::FieldTooLarge {
+        field,
+        max: N,
+        actual: len,
+    })?;
+    hex_decode(src.as_bytes(), dst)?;
+    Ok(())
+}
+
+/// Decode the hex of a `mining.notify` field into `dst`.
+#[cfg(feature = "alloc")]
+fn decode_hex(_field: Field, src: &str, dst: &mut Vec<u8>) -> Result<()> {
+    dst.resize(src.len() / 2, 0);
+    hex_decode(src.as_bytes(), dst)?;
+    Ok(())
+}
+
 pub(crate) fn parse_notify(resp: &[u8]) -> Result<Work> {
+    #[cfg(feature = "alloc")]
+    type MerkleBranchRaw<'a> = Vec<&'a str>;
+    #[cfg(not(feature = "alloc"))]
+    type MerkleBranchRaw<'a> = Vec<&'a str, 16>;
+
+    // The strings borrow from the frame. They are checked and decoded straight
+    // into `Work`, so a value over a `heapless` capacity is reported by name
+    // rather than as a failure to deserialize.
     #[derive(Debug, Deserialize)]
     #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-    struct WorkRaw(
+    struct WorkRaw<'a>(
         // Job ID. This is included when miners submit a results so work can be matched with proper transactions.
-        tstring!(32),
+        &'a str,
         // Hash of previous block. Used to build the header.
-        tstring!(64),
+        &'a str,
         // Generation transaction (part 1). The miner inserts ExtraNonce1 and ExtraNonce2 after this section of the transaction data.
-        tstring!(256),
+        &'a str,
         // Generation transaction (part 2). The miner appends this after the first part of the transaction data and the two ExtraNonce values.
-        tstring!(260),
+        &'a str,
         // List of merkle branches. The generation transaction is hashed against the merkle branches to build the final merkle root.
-        tvecstring!(64, 16),
+        #[serde(borrow)] MerkleBranchRaw<'a>,
         // Bitcoin block version. Used in the block header.
-        tstring!(8),
+        &'a str,
         // nBits. The encoded network difficulty. Used in the block header.
-        tstring!(8),
+        &'a str,
         // nTime. The current time. nTime rolling should be supported, but should not increase faster than actual time.
-        tstring!(8),
+        &'a str,
         // Clean Jobs. If true, miners should abort their current work and immediately use the new job, even if it degrades hashrate in the short term.
         // If false, they can still use the current job, but should move to the new one as soon as possible without impacting hashrate.
         bool,
     );
 
-    impl TryFrom<WorkRaw> for Work {
+    impl TryFrom<WorkRaw<'_>> for Work {
         type Error = Error;
 
-        fn try_from(raw: WorkRaw) -> Result<Self> {
+        fn try_from(raw: WorkRaw<'_>) -> Result<Self> {
             // The loop below slices `prev_hash` at fixed offsets.
             check_exact(Field::PrevHash, raw.1.len(), PREV_HASH_HEX_LEN)?;
 
+            #[cfg(feature = "alloc")]
+            let job_id = raw.0.into();
+            #[cfg(not(feature = "alloc"))]
+            let job_id = raw.0.try_into().map_err(|_| Error::FieldTooLarge {
+                field: Field::JobId,
+                max: JOB_ID_MAX,
+                actual: raw.0.len(),
+            })?;
+
             let mut work = Work {
-                job_id: raw.0,
+                job_id,
                 prev_hash: [0; 32],
                 coinb1: Vec::new(),
                 coinb2: Vec::new(),
@@ -115,26 +158,8 @@ pub(crate) fn parse_notify(resp: &[u8]) -> Result<Work> {
                     &mut work.prev_hash[32 - 4 * (i + 1)..32 - 4 * i],
                 )?;
             }
-            #[cfg(feature = "alloc")]
-            work.coinb1.resize(raw.2.len() / 2, 0);
-            #[cfg(not(feature = "alloc"))]
-            work.coinb1
-                .resize(raw.2.len() / 2, 0)
-                .map_err(|_| Error::FixedSizeTooSmall {
-                    fixed: 70,
-                    needed: raw.2.len() / 2,
-                })?;
-            hex_decode(raw.2.as_bytes(), &mut work.coinb1)?;
-            #[cfg(feature = "alloc")]
-            work.coinb2.resize(raw.3.len() / 2, 0);
-            #[cfg(not(feature = "alloc"))]
-            work.coinb2
-                .resize(raw.3.len() / 2, 0)
-                .map_err(|_| Error::FixedSizeTooSmall {
-                    fixed: 88,
-                    needed: raw.3.len() / 2,
-                })?;
-            hex_decode(raw.3.as_bytes(), &mut work.coinb2)?;
+            decode_hex(Field::Coinb1, raw.2, &mut work.coinb1)?;
+            decode_hex(Field::Coinb2, raw.3, &mut work.coinb2)?;
             for (_i, b) in raw.4.iter().enumerate() {
                 let mut buf = [0; 32];
                 hex_decode(b.as_bytes(), &mut buf)?;
@@ -463,6 +488,72 @@ mod tests {
                 actual: 66,
             })
         );
+    }
+
+    extern crate std;
+
+    /// A `mining.notify` with the given job id, and coinbase parts of the given
+    /// decoded sizes.
+    fn notify_sized(job_id: &str, coinb1: usize, coinb2: usize) -> std::string::String {
+        std::format!(
+            r#"{{"params": ["{job_id}", "4d16b6f85af6e2198f44ae2a6de67f78487ae5611b77c6c0440b921e00000000","{}","{}", [],"00000002", "1c2ac4af", "504e86b9", false], "id": null, "method": "mining.notify"}}"#,
+            "01".repeat(coinb1),
+            "02".repeat(coinb2),
+        )
+    }
+
+    /// A field over its `heapless` capacity is reported by name and size. It
+    /// used to surface as an anonymous deserializer error.
+    #[test]
+    #[cfg(not(feature = "alloc"))]
+    fn test_notify_over_heapless_capacity() {
+        // Exactly at the capacities, the work is accepted.
+        let job_id = "j".repeat(JOB_ID_MAX);
+        let work = parse_notify(notify_sized(&job_id, COINB1_MAX, COINB2_MAX).as_bytes()).unwrap();
+        assert_eq!(work.job_id.as_str(), job_id);
+        assert_eq!(work.coinb1.as_slice(), [0x01; COINB1_MAX]);
+        assert_eq!(work.coinb2.as_slice(), [0x02; COINB2_MAX]);
+
+        assert_eq!(
+            parse_notify(notify_sized("bf", COINB1_MAX + 1, COINB2_MAX).as_bytes()),
+            Err(Error::FieldTooLarge {
+                field: Field::Coinb1,
+                max: COINB1_MAX,
+                actual: COINB1_MAX + 1,
+            })
+        );
+        // 178 bytes is the second part of a coinbase paying a single address
+        // on a pool that pays its miners from the coinbase.
+        assert_eq!(
+            parse_notify(notify_sized("bf", 49, 178).as_bytes()),
+            Err(Error::FieldTooLarge {
+                field: Field::Coinb2,
+                max: COINB2_MAX,
+                actual: 178,
+            })
+        );
+        let job_id = "j".repeat(JOB_ID_MAX + 1);
+        assert_eq!(
+            parse_notify(notify_sized(&job_id, 49, 100).as_bytes()),
+            Err(Error::FieldTooLarge {
+                field: Field::JobId,
+                max: JOB_ID_MAX,
+                actual: JOB_ID_MAX + 1,
+            })
+        );
+    }
+
+    /// With `alloc` the same fields are bounded by the frame alone.
+    #[test]
+    #[cfg(feature = "alloc")]
+    fn test_notify_large_coinbase() {
+        for (coinb1, coinb2) in [(49, 178), (300, 8000)] {
+            let job_id = "j".repeat(40);
+            let work = parse_notify(notify_sized(&job_id, coinb1, coinb2).as_bytes()).unwrap();
+            assert_eq!(work.job_id, job_id);
+            assert_eq!(work.coinb1, std::vec![0x01; coinb1]);
+            assert_eq!(work.coinb2, std::vec![0x02; coinb2]);
+        }
     }
 
     #[test]
