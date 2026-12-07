@@ -34,16 +34,21 @@ pub const JOB_ID_MAX: usize = 32;
 
 /// Capacity of [`Work::coinb1`] in the `heapless` build, in decoded bytes.
 ///
+/// This part ends inside the input script of the coinbase transaction, which
+/// the consensus rules cap at 100 bytes. With the 42 bytes that come before
+/// the script, no valid coinbase needs more than 142 bytes here.
+///
 /// [`Work::coinb1`]: crate::Work::coinb1
-pub const COINB1_MAX: usize = 128;
+pub const COINB1_MAX: usize = 144;
 
 /// Capacity of [`Work::coinb2`] in the `heapless` build, in decoded bytes.
 ///
 /// The coinbase outputs are in this part, so it grows with every address the
-/// pool pays in the block.
+/// pool pays in the block, by 31 to 43 bytes each. There is no upper bound to
+/// size it for: this capacity leaves room for about ten outputs.
 ///
 /// [`Work::coinb2`]: crate::Work::coinb2
-pub const COINB2_MAX: usize = 130;
+pub const COINB2_MAX: usize = 512;
 
 /// Reject `actual` unless it is exactly `expected`.
 pub(crate) fn check_exact(field: Field, actual: usize, expected: usize) -> Result<()> {

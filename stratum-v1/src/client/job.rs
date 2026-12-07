@@ -3,9 +3,17 @@
 
 use super::notification::Work;
 use crate::limits::{check_max, EXTRANONCE2_SIZE_MAX};
+#[cfg(not(feature = "alloc"))]
+use crate::limits::{COINB1_MAX, COINB2_MAX};
 use crate::{Error, Field, Result};
 
 use bitcoin_hashes::sha256d::Hash as DHash;
+
+/// Capacity of the buffer the coinbase transaction is assembled in: its two
+/// parts and the two extranonces between them, each at its own capacity (8
+/// bytes for extranonce1), so that assembling it cannot run out of room.
+#[cfg(not(feature = "alloc"))]
+const COINBASE_MAX: usize = COINB1_MAX + 8 + EXTRANONCE2_SIZE_MAX + COINB2_MAX;
 
 #[derive(Debug, PartialEq)]
 pub struct Header {
@@ -116,7 +124,7 @@ impl JobCreator {
         #[cfg(feature = "alloc")]
         let mut coinbase = alloc::vec::Vec::<u8>::new();
         #[cfg(not(feature = "alloc"))]
-        let mut coinbase = heapless::Vec::<u8, 1024>::new();
+        let mut coinbase = heapless::Vec::<u8, COINBASE_MAX>::new();
         #[cfg(feature = "alloc")]
         coinbase.extend_from_slice(work.coinb1.as_slice());
         #[cfg(not(feature = "alloc"))]
@@ -408,6 +416,23 @@ mod tests {
         assert!(job_creator.roll().is_ok());
     }
 
+    /// The buffer the coinbase is assembled in has to take every part at its
+    /// capacity, or a work the parser accepted could not be rolled.
+    #[test]
+    #[cfg(not(feature = "alloc"))]
+    fn test_roll_with_coinbase_at_capacity() {
+        let mut work = work_with(0x2000_0000, 0);
+        work.coinb1.resize(COINB1_MAX, 0).unwrap();
+        work.coinb2.resize(COINB2_MAX, 0).unwrap();
+
+        let mut job_creator = JobCreator::default();
+        job_creator.set_work(work).unwrap();
+        job_creator
+            .set_extranonces(hvec!(u8, 8, [0; 8]), EXTRANONCE2_SIZE_MAX)
+            .unwrap();
+        assert!(job_creator.roll().is_ok());
+    }
+
     #[test]
     fn test_merkle_root() {
         // example from https://github.com/stratum-mining/stratum/pull/305/files
@@ -425,7 +450,7 @@ mod tests {
                 ],
                 coinb1: hvec!(
                     u8,
-                    128,
+                    COINB1_MAX,
                     [
                         1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 75, 3, 63, 146, 11,
@@ -438,7 +463,7 @@ mod tests {
                 ),
                 coinb2: hvec!(
                     u8,
-                    130,
+                    COINB2_MAX,
                     [
                         25, 118, 169, 20, 124, 21, 78, 209, 220, 89, 96, 158, 61, 38, 171, 178,
                         223, 46, 163, 213, 135, 205, 140, 65, 136, 172, 0, 0, 0, 0, 0, 0, 0, 0, 44,

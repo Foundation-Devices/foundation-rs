@@ -264,7 +264,7 @@ mod tests {
                 ],
                 coinb1: hvec!(
                     u8,
-                    128,
+                    COINB1_MAX,
                     [
                         0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -275,7 +275,7 @@ mod tests {
                 ),
                 coinb2: hvec!(
                     u8,
-                    130,
+                    COINB2_MAX,
                     [
                         0x07, 0x2f, 0x73, 0x6c, 0x75, 0x73, 0x68, 0x2f, 0x00, 0x00, 0x00, 0x00,
                         0x01, 0x00, 0xf2, 0x05, 0x2a, 0x01, 0x00, 0x00, 0x00, 0x19, 0x76, 0xa9,
@@ -304,7 +304,7 @@ mod tests {
                 ],
                 coinb1: hvec!(
                     u8,
-                    128,
+                    COINB1_MAX,
                     [
                         0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -316,7 +316,7 @@ mod tests {
                 ),
                 coinb2: hvec!(
                     u8,
-                    130,
+                    COINB2_MAX,
                     [
                         0xff, 0xff, 0xff, 0xff, 0x02, 0x00, 0xf2, 0x05, 0x2a, 0x01, 0x00, 0x00,
                         0x00, 0x16, 0x00, 0x14, 0xd4, 0x98, 0x9f, 0x31, 0x37, 0x80, 0x7d, 0xea,
@@ -350,7 +350,7 @@ mod tests {
                 ],
                 coinb1: hvec!(
                     u8,
-                    128,
+                    COINB1_MAX,
                     [
                         0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -361,7 +361,7 @@ mod tests {
                 ),
                 coinb2: hvec!(
                     u8,
-                    130,
+                    COINB2_MAX,
                     [
                         0xff, 0xff, 0xff, 0xff, 0x02, 0x94, 0xb1, 0xf5, 0x12, 0x00, 0x00, 0x00,
                         0x00, 0x19, 0x76, 0xa9, 0x14, 0x95, 0xe3, 0x81, 0x44, 0x0a, 0x0f, 0xaf,
@@ -514,6 +514,10 @@ mod tests {
         assert_eq!(work.coinb1.as_slice(), [0x01; COINB1_MAX]);
         assert_eq!(work.coinb2.as_slice(), [0x02; COINB2_MAX]);
 
+        // The sizes of a Hydrapool notification that pays a single address.
+        let work = parse_notify(notify_sized("bf", 49, 178).as_bytes()).unwrap();
+        assert_eq!(work.coinb2.len(), 178);
+
         assert_eq!(
             parse_notify(notify_sized("bf", COINB1_MAX + 1, COINB2_MAX).as_bytes()),
             Err(Error::FieldTooLarge {
@@ -522,14 +526,12 @@ mod tests {
                 actual: COINB1_MAX + 1,
             })
         );
-        // 178 bytes is the second part of a coinbase paying a single address
-        // on a pool that pays its miners from the coinbase.
         assert_eq!(
-            parse_notify(notify_sized("bf", 49, 178).as_bytes()),
+            parse_notify(notify_sized("bf", COINB1_MAX, COINB2_MAX + 1).as_bytes()),
             Err(Error::FieldTooLarge {
                 field: Field::Coinb2,
                 max: COINB2_MAX,
-                actual: 178,
+                actual: COINB2_MAX + 1,
             })
         );
         let job_id = "j".repeat(JOB_ID_MAX + 1);
