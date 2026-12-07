@@ -321,7 +321,17 @@ impl<C: Read + ReadReady + Write, const RX_BUF_SIZE: usize, const TX_BUF_SIZE: u
                     Ok(Notification::Notify) => {
                         let work = consume!(notification::parse_notify(line));
                         let clean_jobs = work.clean_jobs;
-                        info!("New Work: {:?}", work);
+                        // The whole work can run to kilobytes of coinbase, so it
+                        // is only dumped at debug level.
+                        info!(
+                            "New Work: job {}, clean_jobs: {}, coinbase: {}+{} bytes, {} merkle branches",
+                            work.job_id.as_str(),
+                            clean_jobs,
+                            work.coinb1.len(),
+                            work.coinb2.len(),
+                            work.merkle_branch.len()
+                        );
+                        debug!("{:?}", work);
                         consume!(self.job_creator.set_work(work));
                         msg = Some(Message::Work { clean_jobs });
                     }

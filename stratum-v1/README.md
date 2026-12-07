@@ -128,6 +128,30 @@ dependent crate has to use the same version of `heapless`.
 [`log`]: https://crates.io/crates/log
 [`heapless`]: https://crates.io/crates/heapless
 
+## Capacities of the default build
+
+Without `alloc`, what the pool sends has to fit in fixed capacities. Those a
+pool is most likely to exceed are constants of the `limits` module:
+
+| Field of `mining.notify` | Capacity |
+| --- | --- |
+| Job id | 32 bytes (`JOB_ID_MAX`) |
+| First part of the coinbase | 144 bytes (`COINB1_MAX`) |
+| Second part of the coinbase | 512 bytes (`COINB2_MAX`) |
+| Merkle branches | 16 |
+
+A notification over the first three is rejected with `Error::FieldTooLarge`,
+which names the field, and the client keeps the work it had.
+
+The first part cannot be larger in a valid coinbase. The second part holds the
+outputs, so it grows with every address paid in the block: the capacity leaves
+room for about ten of them. A pool that pays more miners than that straight
+from the coinbase needs the `alloc` feature.
+
+In both builds the receive buffer has to hold the whole `mining.notify` line,
+which spends two characters on every byte: about 2.6 kB with each field at its
+capacity.
+
 ## Minimum Supported Rust Version (MSRV)
 
 Rust `1.95`.

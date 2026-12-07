@@ -13,6 +13,14 @@ pub enum Field {
     PrevHash,
     /// `mining.subscribe` response extranonce2 size.
     Extranonce2Size,
+    /// `mining.notify` job id, measured in bytes.
+    JobId,
+    /// `mining.notify` first part of the coinbase transaction, measured in
+    /// decoded bytes.
+    Coinb1,
+    /// `mining.notify` second part of the coinbase transaction, measured in
+    /// decoded bytes.
+    Coinb2,
 }
 
 #[derive(Debug, Clone, From, PartialEq)]

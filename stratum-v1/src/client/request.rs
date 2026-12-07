@@ -128,8 +128,9 @@ pub(crate) fn configure(id: u64, exts: Extensions, buf: &mut [u8]) -> Result<usi
         version_rolling_mask: Option<tstring!(8)>,
 
         #[serde(skip_serializing_if = "Option::is_none")]
+        // An integer, unlike the mask: BIP 310 types it "Integer, >= 0".
         #[serde(rename = "version-rolling.min-bit-count")]
-        version_rolling_min_bit_count: Option<tstring!(8)>,
+        version_rolling_min_bit_count: Option<u8>,
 
         #[serde(skip_serializing_if = "Option::is_none")]
         #[serde(rename = "minimum-difficulty.value")]
@@ -181,18 +182,7 @@ pub(crate) fn configure(id: u64, exts: Extensions, buf: &mut [u8]) -> Result<usi
         if let Some(mask) = version_rolling.mask {
             ext_params.version_rolling_mask = Some(hex_string::<8>(&mask.to_be_bytes())?);
         }
-        #[cfg(feature = "alloc")]
-        if let Some(min_bit_count) = version_rolling.min_bit_count {
-            let min_bit_count = min_bit_count as u32;
-            ext_params.version_rolling_min_bit_count =
-                Some(hex_string(&min_bit_count.to_be_bytes()));
-        }
-        #[cfg(not(feature = "alloc"))]
-        if let Some(min_bit_count) = version_rolling.min_bit_count {
-            let min_bit_count = min_bit_count as u32;
-            ext_params.version_rolling_min_bit_count =
-                Some(hex_string::<8>(&min_bit_count.to_be_bytes())?);
-        }
+        ext_params.version_rolling_min_bit_count = version_rolling.min_bit_count;
     }
     if let Some(minimum_difficulty) = &exts.minimum_difficulty {
         #[cfg(feature = "alloc")]
@@ -390,8 +380,8 @@ mod tests {
         };
         let len = configure(0, exts, buf.as_mut_slice());
         assert!(len.is_ok());
-        assert_eq!(len.unwrap(), 146);
-        assert_eq!(&buf[..146], br#"{"id":0,"method":"mining.configure","params":[["version-rolling"],{"version-rolling.mask":"1fffe000","version-rolling.min-bit-count":"00000002"}]}"#);
+        assert_eq!(len.unwrap(), 137);
+        assert_eq!(&buf[..137], br#"{"id":0,"method":"mining.configure","params":[["version-rolling"],{"version-rolling.mask":"1fffe000","version-rolling.min-bit-count":2}]}"#);
 
         let exts = Extensions {
             version_rolling: Some(VersionRolling {
@@ -404,8 +394,8 @@ mod tests {
         };
         let len = configure(0, exts, buf.as_mut_slice());
         assert!(len.is_ok());
-        assert_eq!(len.unwrap(), 199);
-        assert_eq!(&buf[..199], br#"{"id":0,"method":"mining.configure","params":[["version-rolling","minimum-difficulty"],{"version-rolling.mask":"1fffe000","version-rolling.min-bit-count":"00000002","minimum-difficulty.value":2048}]}"#);
+        assert_eq!(len.unwrap(), 190);
+        assert_eq!(&buf[..190], br#"{"id":0,"method":"mining.configure","params":[["version-rolling","minimum-difficulty"],{"version-rolling.mask":"1fffe000","version-rolling.min-bit-count":2,"minimum-difficulty.value":2048}]}"#);
     }
 
     #[test]
