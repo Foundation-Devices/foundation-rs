@@ -69,7 +69,7 @@ impl<'b, C> Decode<'b, C> for Challenge {
                             .map_err(|_| Error::message("invalid hex string (signature)"))?;
                         signature = Some(buf);
                     }
-                    3 => (),
+                    3 => d.skip()?,
                     _ => return Err(Error::message("unknown map entry")),
                 }
             };
@@ -83,6 +83,7 @@ impl<'b, C> Decode<'b, C> for Challenge {
             while d.datatype()? != Type::Break {
                 decode_inner!();
             }
+            d.skip()?;
         }
 
         Ok(Self {
@@ -134,4 +135,31 @@ pub struct Solution<'a> {
 impl<'a> Solution<'a> {
     /// Tag for embedding [`Solution`] in other types.
     pub const TAG: Tag = Tag::new(711);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "2e99758548972a8e8822ad47fa1017ff72f06f3ff6a016851f45c398732bc50c";
+    const SIGNATURE: &str = "7d0a8468ed220400c0b8e6f335baa7e070ce880a37e2ac5995b9a97b809026de626da636ac7365249bb974c719edf543b52ed286646f437dc7f810cc2068375c";
+
+    #[test]
+    fn entry_3_is_skipped_without_shifting_the_map() {
+        // {1: id, 3: "ignored", 2: signature}
+        let mut e = Encoder::new(alloc::vec::Vec::new());
+        e.map(3).unwrap();
+        e.u8(1).unwrap().str(ID).unwrap();
+        e.u8(3).unwrap().str("ignored").unwrap();
+        e.u8(2).unwrap().str(SIGNATURE).unwrap();
+        let cbor = e.into_writer();
+
+        let mut d = Decoder::new(&cbor);
+        let challenge: Challenge = d.decode().unwrap();
+        assert_eq!(d.position(), cbor.len());
+
+        let mut signature = [0; 64];
+        hex_decode(SIGNATURE.as_bytes(), &mut signature).unwrap();
+        assert_eq!(challenge.signature, signature);
+    }
 }

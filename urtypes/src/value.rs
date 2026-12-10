@@ -50,16 +50,16 @@ impl<'a> Value<'a> {
     /// Construct a new [`Value`] from the type and the CBOR payload.
     pub fn from_ur(ur_type: &str, payload: &'a [u8]) -> Result<Self, Error> {
         let value = match ur_type {
-            "bytes" => Self::Bytes(minicbor::decode::<&ByteSlice>(payload)?),
-            "hdkey" | "crypto-hdkey" => Self::HDKey(minicbor::decode(payload)?),
-            "psbt" | "crypto-psbt" => Self::Psbt(minicbor::decode::<&ByteSlice>(payload)?),
+            "bytes" => Self::Bytes(decode_exact::<&ByteSlice, _>(payload, &mut ())?),
+            "hdkey" | "crypto-hdkey" => Self::HDKey(decode_exact(payload, &mut ())?),
+            "psbt" | "crypto-psbt" => Self::Psbt(decode_exact::<&ByteSlice, _>(payload, &mut ())?),
             // TODO: Remove crypto-request and crypto-response, these have
             // been removed from the UR registry standard (BCR-2020-006).
             "x-passport-request" | "crypto-request" => {
-                Self::PassportRequest(minicbor::decode(payload)?)
+                Self::PassportRequest(decode_exact(payload, &mut ())?)
             }
             "x-passport-response" | "crypto-response" => {
-                Self::PassportResponse(minicbor::decode(payload)?)
+                Self::PassportResponse(decode_exact(payload, &mut ())?)
             }
             _ => return Err(Error::UnsupportedResource),
         };
@@ -121,7 +121,26 @@ pub fn decode_output_descriptor<'a, 'b, const N: usize>(
         return Err(Error::UnsupportedResource);
     }
     let mut ctx: &'a TerminalContext<'a, 'b, N> = arena;
-    minicbor::decode_with::<_, Terminal>(payload, &mut ctx).map_err(Into::into)
+    decode_exact::<Terminal, _>(payload, &mut ctx).map_err(Into::into)
+}
+
+/// Decode `payload` as exactly one CBOR item.
+///
+/// A UR payload is a single item, so bytes left after it mean this decoder
+/// and the sender's disagree about where the item ends; another decoder
+/// could read different values from the same payload.
+fn decode_exact<'b, T, C>(payload: &'b [u8], ctx: &mut C) -> Result<T, minicbor::decode::Error>
+where
+    T: minicbor::Decode<'b, C>,
+{
+    let mut d = minicbor::Decoder::new(payload);
+    let value = T::decode(&mut d, ctx)?;
+    if d.position() != payload.len() {
+        return Err(minicbor::decode::Error::message(
+            "trailing bytes after the CBOR item",
+        ));
+    }
+    Ok(value)
 }
 
 impl<'a, C> Encode<C> for Value<'a> {
@@ -276,6 +295,22 @@ mod tests {
             Err(Error::UnsupportedResource) => {}
             other => panic!("expected UnsupportedResource, got {other:?}"),
         };
+    }
+
+    #[test]
+    fn trailing_bytes_are_rejected() {
+        let mut cbor = sample_wsh_sortedmulti_cbor();
+        cbor.push(0x00);
+        let arena: TerminalContext<8> = TerminalContext::new();
+        assert!(matches!(
+            decode_output_descriptor("crypto-output", &cbor, &arena),
+            Err(Error::InvalidCbor(_))
+        ));
+
+        assert!(matches!(
+            Value::from_ur("bytes", &[0x41, 0x42, 0x00]),
+            Err(Error::InvalidCbor(_))
+        ));
     }
 
     #[test]
