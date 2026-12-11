@@ -489,7 +489,7 @@ impl<C: Read + ReadReady + Write, const RX_BUF_SIZE: usize, const TX_BUF_SIZE: u
     /// ## Parameters
     ///
     /// user: a string with user name.
-    ///       Usually composed by "<UserName>.<WorkerName>".
+    ///       Usually composed by `"<UserName>.<WorkerName>"`.
     ///
     /// pass: a string with user password.
     ///
