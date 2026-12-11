@@ -8,9 +8,10 @@
 
 //! # Foundation Arena.
 //!
-//! This crate provides an alternative to the [`typed_arena`] crate that does
-//! not use the heap. Instead, the [`Arena`] type statically allocates
-//! memory at compile-time by passing the `N` type parameter.
+//! This crate provides an alternative to the
+//! [`typed_arena`](https://docs.rs/typed-arena) crate that does not use the
+//! heap. Instead, the [`Arena`] type statically allocates memory at
+//! compile-time by passing the `N` type parameter.
 //!
 //! # Examples
 //!
