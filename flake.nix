@@ -187,6 +187,19 @@
             }
           );
 
+          # --- Cargo doc ---
+          #
+          # Documents every crate with rustdoc's warnings as errors, so a
+          # broken intra-doc link or stray HTML in a doc comment fails here,
+          # and so does a dependency update that breaks the documentation.
+          cargo-doc = craneLib.cargoDoc (
+            commonArgs
+            // {
+              inherit cargoArtifacts;
+              RUSTDOCFLAGS = "--deny warnings";
+            }
+          );
+
           # --- Cargo test (default features) ---
           cargo-test-default = craneLib.cargoTest (
             commonArgs
