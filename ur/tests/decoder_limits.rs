@@ -23,6 +23,13 @@ const MIXED_SEQUENCE_SEARCH_END: u32 = 100;
 const EXCESS_SEQUENCE_COUNT: u32 = (SEQUENCE_CAPACITY * 2) as u32;
 const FOUR_PART_MESSAGE_LEN: usize = SEQUENCE_CAPACITY * SINGLE_BYTE_FRAGMENT_LEN;
 
+/// The checksum an encoder puts in the parts of `message`.
+fn checksum(message: &[u8]) -> u32 {
+    let mut encoder = fountain::Encoder::new();
+    encoder.start(message, message.len());
+    encoder.next_part().checksum
+}
+
 #[test]
 fn rejected_sequence_does_not_retain_type() {
     let mut encoder = Encoder::new();
@@ -86,7 +93,7 @@ fn message_limit_changes_apply_after_clear() {
         sequence: FIRST_SEQUENCE,
         sequence_count: TWO_PART_COUNT as u32,
         message_length: TWO_PART_MESSAGE_LEN,
-        checksum: 0,
+        checksum: checksum(&[1; TWO_PART_MESSAGE_LEN]),
         data: &[1; TWO_PART_FRAGMENT_LEN],
     };
     decoder.receive(&part).unwrap();
@@ -159,7 +166,7 @@ fn fragment_count_limits_cover_simple_and_mixed_parts() {
                 sequence,
                 sequence_count: SEQUENCE_CAPACITY as u32,
                 message_length: FOUR_PART_MESSAGE_LEN,
-                checksum: 0,
+                checksum: checksum(&[0; FOUR_PART_MESSAGE_LEN]),
                 data: &[0],
             })
             .unwrap();
@@ -188,7 +195,7 @@ fn four_fragment_part(sequence: u32) -> fountain::part::Part<'static> {
         sequence,
         sequence_count: SEQUENCE_CAPACITY as u32,
         message_length: FOUR_PART_MESSAGE_LEN,
-        checksum: 0,
+        checksum: checksum(&[0; FOUR_PART_MESSAGE_LEN]),
         data: &[0],
     }
 }
@@ -252,7 +259,7 @@ fn queue_limit_returns_error_and_allows_reuse() {
         sequence: FIRST_SEQUENCE,
         sequence_count: SEQUENCE_CAPACITY as u32,
         message_length: FOUR_PART_MESSAGE_LEN,
-        checksum: 0,
+        checksum: checksum(&[0; FOUR_PART_MESSAGE_LEN]),
         data: &[0],
     };
     assert!(matches!(decoder.receive(&part), Err(Error::QueueFull)));
@@ -309,7 +316,7 @@ fn heapless_queue_overflow_returns_error_after_reduction() {
             sequence,
             sequence_count: SEQUENCE_CAPACITY as u32,
             message_length: FOUR_PART_MESSAGE_LEN,
-            checksum: 0,
+            checksum: checksum(&[0; FOUR_PART_MESSAGE_LEN]),
             data: &[0],
         };
         let indexes: BTreeSet<usize> = part.indexes::<fountain::chooser::Alloc, _>();
@@ -332,7 +339,7 @@ fn heapless_queue_overflow_returns_error_after_reduction() {
                 sequence,
                 sequence_count: SEQUENCE_CAPACITY as u32,
                 message_length: FOUR_PART_MESSAGE_LEN,
-                checksum: 0,
+                checksum: checksum(&[0; FOUR_PART_MESSAGE_LEN]),
                 data: &[0],
             })
             .unwrap();
@@ -342,7 +349,7 @@ fn heapless_queue_overflow_returns_error_after_reduction() {
             sequence: FIRST_SEQUENCE,
             sequence_count: SEQUENCE_CAPACITY as u32,
             message_length: FOUR_PART_MESSAGE_LEN,
-            checksum: 0,
+            checksum: checksum(&[0; FOUR_PART_MESSAGE_LEN]),
             data: &[0]
         }),
         Err(Error::QueueFull)
@@ -354,7 +361,7 @@ fn heapless_queue_overflow_returns_error_after_reduction() {
                 sequence,
                 sequence_count: SEQUENCE_CAPACITY as u32,
                 message_length: FOUR_PART_MESSAGE_LEN,
-                checksum: 0,
+                checksum: checksum(&[0; FOUR_PART_MESSAGE_LEN]),
                 data: &[0],
             })
             .unwrap();
