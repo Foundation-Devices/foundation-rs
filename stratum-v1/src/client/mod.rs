@@ -58,6 +58,20 @@ pub struct Client<C: Read + ReadReady + Write, const RX_BUF_SIZE: usize, const T
     user: String,
     #[cfg(not(feature = "alloc"))]
     user: String<64>,
+    /// The `mining.suggest_difficulty` request still waiting for its answer.
+    ///
+    /// Kept apart from `reqs` and replaced by the next suggestion, because many
+    /// pools never answer it: an entry in `reqs` would hold its slot for the
+    /// rest of the session.
+    #[cfg(feature = "suggest-difficulty-request")]
+    suggestion: Option<PendingSuggestion>,
+}
+
+#[cfg(feature = "suggest-difficulty-request")]
+#[derive(Debug, Clone, Copy)]
+struct PendingSuggestion {
+    id: u64,
+    difficulty: u32,
 }
 
 #[derive(Debug, PartialEq)]
@@ -71,7 +85,25 @@ pub enum Message {
         rejected: u64,
     },
     VersionMask(u32),
+    /// The pool set the share difficulty with `mining.set_difficulty`.
+    ///
+    /// This is the only message that changes the difficulty.
     Difficulty(f64),
+    /// The pool answered `Client::send_suggest_difficulty`, sent as a request
+    /// (feature `suggest-difficulty-request`). Never reported without it.
+    ///
+    /// The answer does not change the difficulty, whatever it says: pools that
+    /// take the suggestion set it with `mining.set_difficulty`, reported as
+    /// [`Message::Difficulty`], and some never answer at all.
+    ///
+    /// `result` is `Ok(true)` when the pool accepted the suggestion, `Ok(false)`
+    /// when it declined without a reason, [`Error::Pool`] when it declined
+    /// with one, and any other error when the answer could not be parsed.
+    DifficultySuggestion {
+        /// The difficulty that was suggested.
+        difficulty: u32,
+        result: Result<bool>,
+    },
     /// A `mining.notify` was received; [`Client::work`] now returns it.
     ///
     /// With `clean_jobs` set, the pool asks for every job built from earlier
@@ -104,6 +136,8 @@ impl<C: Read + ReadReady + Write, const RX_BUF_SIZE: usize, const TX_BUF_SIZE: u
             authorized: false,
             rx_resync: false,
             user: String::new(),
+            #[cfg(feature = "suggest-difficulty-request")]
+            suggestion: None,
         }
     }
 }
@@ -240,6 +274,26 @@ impl<C: Read + ReadReady + Write, const RX_BUF_SIZE: usize, const TX_BUF_SIZE: u
             }
             if let Some(id) = consume!(parsed_id) {
                 // it's a Response
+                #[cfg(feature = "suggest-difficulty-request")]
+                if let Some(suggestion) = self.suggestion.take_if(|s| s.id == id) {
+                    // Parse errors are reported in the message rather than
+                    // returned: the caller has to know which request failed.
+                    let result = response::parse_suggest_difficulty(line);
+                    match &result {
+                        Ok(true) => {
+                            info!("Suggested Difficulty {} Accepted", suggestion.difficulty)
+                        }
+                        _ => info!(
+                            "Suggested Difficulty {} Not Accepted: {:?}",
+                            suggestion.difficulty, result
+                        ),
+                    }
+                    msg = Some(Message::DifficultySuggestion {
+                        difficulty: suggestion.difficulty,
+                        result,
+                    });
+                    break;
+                }
                 // Settled even if the reply fails to parse, so a bad one can't hold its slot.
                 #[cfg(feature = "alloc")]
                 let req = self.reqs.remove(&id);
@@ -268,12 +322,6 @@ impl<C: Read + ReadReady + Write, const RX_BUF_SIZE: usize, const TX_BUF_SIZE: u
                             info!("Stratum v1 Client Authorized");
                             msg = Some(Message::Authorized);
                         }
-                    }
-                    #[cfg(feature = "suggest-difficulty-request")]
-                    Some(ReqKind::SuggestDifficulty(diff)) => {
-                        info!("Suggested Difficulty Accepted");
-                        warn!("This should never happen !!! Server should send a set_difficulty notification instead.");
-                        msg = Some(Message::Difficulty(diff as f64));
                     }
                     Some(ReqKind::Submit) => {
                         match response::parse_submit(line) {
@@ -439,6 +487,17 @@ impl<C: Read + ReadReady + Write, const RX_BUF_SIZE: usize, const TX_BUF_SIZE: u
     ///
     /// difficulty: the suggested difficulty.
     ///
+    /// ## Answer
+    ///
+    /// The difficulty changes only when the pool sends `mining.set_difficulty`
+    /// ([`Message::Difficulty`]).
+    ///
+    /// With `suggest-difficulty-request`, an answer from the pool is reported
+    /// as [`Message::DifficultySuggestion`]. Many pools never answer; that
+    /// costs nothing, and a new suggestion replaces the one still waiting. A
+    /// late answer to a replaced suggestion is reported as
+    /// [`Error::IdNotFound`].
+    ///
     #[cfg(any(
         feature = "suggest-difficulty-notification",
         feature = "suggest-difficulty-request",
@@ -448,16 +507,20 @@ impl<C: Read + ReadReady + Write, const RX_BUF_SIZE: usize, const TX_BUF_SIZE: u
             return Err(Error::NotConfigured);
         }
         #[cfg(feature = "suggest-difficulty-request")]
-        #[cfg(feature = "alloc")]
-        self.prepare_req(ReqKind::SuggestDifficulty(difficulty));
-        #[cfg(feature = "suggest-difficulty-request")]
-        #[cfg(not(feature = "alloc"))]
-        self.prepare_req(ReqKind::SuggestDifficulty(difficulty))?;
-        #[cfg(feature = "suggest-difficulty-request")]
-        let id = Some(self.req_id);
+        let id = {
+            self.req_id += 1;
+            Some(self.req_id)
+        };
         #[cfg(feature = "suggest-difficulty-notification")]
         let id = None;
         let n = request::suggest_difficulty(id, difficulty, self.tx_buf.as_mut_slice())?;
+        #[cfg(feature = "suggest-difficulty-request")]
+        {
+            self.suggestion = Some(PendingSuggestion {
+                id: self.req_id,
+                difficulty,
+            });
+        }
         debug!("Send Suggest Difficulty: {} bytes, id = {}", n, self.req_id);
         self.send(n, Sensitivity::Public).await
     }

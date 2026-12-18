@@ -32,8 +32,6 @@ pub(crate) enum ReqKind {
     Connect,
     Authorize,
     Submit,
-    #[cfg(feature = "suggest-difficulty-request")]
-    SuggestDifficulty(u32),
 }
 
 ///Request representation.
