@@ -72,6 +72,7 @@ loop {
             // Hash `job.header`, then `client.send_submit(..)` what is found.
         }
         Ok(Some(Message::Difficulty(_diff))) => { /* new share target */ }
+        Ok(Some(Message::DifficultySuggestion { .. })) => { /* the pool answered a suggestion */ }
         Ok(Some(Message::VersionMask(_mask))) => { /* bits the miner may roll */ }
         Ok(Some(Message::Share { accepted, rejected })) => { /* update the counters */ }
         // Nothing complete was buffered yet.
@@ -119,7 +120,12 @@ The client is fuzzed; see [`fuzz/`](fuzz).
 | `defmt` | Logging and `defmt::Format` implementations through [`defmt`]. |
 | `log` | Logging through [`log`]. Cannot be combined with `defmt`. |
 | `suggest-difficulty-notification` | `Client::send_suggest_difficulty`, sent as a notification. |
-| `suggest-difficulty-request` | The same, sent as a request. Cannot be combined with the previous one. |
+| `suggest-difficulty-request` | The same, sent as a request, whose answer is reported as `Message::DifficultySuggestion`. Cannot be combined with the previous one. |
+
+A suggested difficulty is only a hint: the difficulty changes when the pool
+sends `mining.set_difficulty`, never on the answer to the suggestion. Some
+pools refuse the notification form, some never answer the request form, and
+some only read `minimum-difficulty` in `mining.configure`.
 
 The public API uses [`heapless`] 0.9 types in the default build, so a
 dependent crate has to use the same version of `heapless`.

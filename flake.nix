@@ -248,7 +248,8 @@
           # below the enabled level without requiring `Format` on their
           # arguments, so at the default level a `debug!` or `trace!` of a
           # non-`Format` type goes unnoticed. `alloc` is a separate code path
-          # and is checked too.
+          # and is checked too. `suggest-difficulty-request` only adds code, so
+          # it is on to have that code checked as well.
           cargo-check-stratum-v1-defmt = craneLib.mkCargoDerivation (
             commonArgs
             // {
@@ -257,8 +258,27 @@
               doInstallCargoArtifacts = false;
               DEFMT_LOG = "trace";
               buildPhaseCargoCommand = ''
-                cargo check --locked -p stratum-v1 --features defmt
-                cargo check --locked -p stratum-v1 --features defmt,alloc
+                cargo check --locked -p stratum-v1 --features defmt,suggest-difficulty-request
+                cargo check --locked -p stratum-v1 --features defmt,alloc,suggest-difficulty-request
+              '';
+            }
+          );
+
+          # --- Cargo test (stratum-v1 with `suggest-difficulty-*`) ---
+          #
+          # The two ways of sending `mining.suggest_difficulty` exclude each
+          # other, so neither is in any other check. The request form has its
+          # own answer handling and tests, run under both builds.
+          cargo-test-stratum-v1-suggest-difficulty = craneLib.mkCargoDerivation (
+            commonArgs
+            // {
+              inherit cargoArtifacts;
+              pnameSuffix = "-stratum-v1-suggest-difficulty";
+              doInstallCargoArtifacts = false;
+              buildPhaseCargoCommand = ''
+                cargo test --locked -p stratum-v1 --features suggest-difficulty-request
+                cargo test --locked -p stratum-v1 --features suggest-difficulty-request,alloc
+                cargo check --locked -p stratum-v1 --all-targets --features suggest-difficulty-notification
               '';
             }
           );

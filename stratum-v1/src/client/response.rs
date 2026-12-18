@@ -350,6 +350,13 @@ pub(crate) fn parse_authorize(resp: &[u8]) -> Result<bool> {
         .payload
 }
 
+#[cfg(feature = "suggest-difficulty-request")]
+pub(crate) fn parse_suggest_difficulty(resp: &[u8]) -> Result<bool> {
+    serde_json_core::from_slice::<Response<bool>>(resp)?
+        .0
+        .payload
+}
+
 pub(crate) fn parse_submit(resp: &[u8]) -> Result<bool> {
     serde_json_core::from_slice::<Response<bool>>(resp)?
         .0

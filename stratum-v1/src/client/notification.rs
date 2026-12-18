@@ -510,7 +510,7 @@ mod tests {
         // Exactly at the capacities, the work is accepted.
         let job_id = "j".repeat(JOB_ID_MAX);
         let work = parse_notify(notify_sized(&job_id, COINB1_MAX, COINB2_MAX).as_bytes()).unwrap();
-        assert_eq!(work.job_id.as_str(), job_id);
+        assert_eq!(work.job_id.as_str(), job_id.as_str());
         assert_eq!(work.coinb1.as_slice(), [0x01; COINB1_MAX]);
         assert_eq!(work.coinb2.as_slice(), [0x02; COINB2_MAX]);
 
