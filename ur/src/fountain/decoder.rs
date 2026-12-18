@@ -14,6 +14,7 @@ use crate::{
         chooser::BaseFragmentChooser,
         part::{IndexedPart, Part},
     },
+    CRC32,
 };
 
 const BYTES_PER_KIBIBYTE: usize = 1024;
@@ -147,7 +148,8 @@ impl<T: Types> BaseDecoder<T> {
     /// # Errors
     ///
     /// Reject invalid or inconsistent parts and resource-limit violations.
-    /// A full queue discards the active message. A full mixed-part store is
+    /// A full queue, or a reassembled message that doesn't match its
+    /// checksum, discards the active message. A full mixed-part store is
     /// not an error: the part is dropped and the message is kept.
     ///
     /// [`validate`]: BaseDecoder::is_part_consistent
@@ -214,6 +216,15 @@ impl<T: Types> BaseDecoder<T> {
             self.clear();
         }
         result?;
+
+        if self.is_complete() {
+            let description = self.message_description.as_ref().unwrap();
+            let message = &self.message[..description.message_length];
+            if CRC32.checksum(message) != description.checksum {
+                self.clear();
+                return Err(Error::InvalidChecksum);
+            }
+        }
         Ok(!self.is_complete())
     }
 
@@ -595,6 +606,8 @@ impl<
 pub enum Error {
     /// The padding is invalid.
     InvalidPadding,
+    /// The reassembled message does not match the checksum of its parts.
+    InvalidChecksum,
     /// The received part is inconsistent with the previously received ones.
     InconsistentPart {
         /// The description of the message from the received part.
@@ -640,6 +653,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::InvalidPadding => write!(f, "Invalid padding")?,
+            Error::InvalidChecksum => write!(f, "Invalid checksum")?,
             Error::InconsistentPart { received, expected } => {
                 write!(f, "Inconsistent part: ")?;
 
@@ -757,6 +771,52 @@ pub mod tests {
             skip = !skip;
         }
         assert_eq!(decoder.message().unwrap(), Some(message.as_slice()));
+    }
+
+    #[test]
+    fn test_decoder_rejects_a_part_from_another_message() {
+        const OTHER_SEED: &str = "Fox";
+
+        fn test<T: Types>(decoder: &mut BaseDecoder<T>) {
+            let message = message();
+            let other = make_message(OTHER_SEED, MESSAGE_SIZE);
+            let mut encoder = Encoder::new();
+            encoder.start(&message, MAX_FRAGMENT_LEN);
+            let mut other_encoder = Encoder::new();
+            other_encoder.start(&other, MAX_FRAGMENT_LEN);
+            for _ in 1..encoder.sequence_count() {
+                decoder.receive(&encoder.next_part()).unwrap();
+                other_encoder.next_part();
+            }
+            // The other message's last fragment under this message's header.
+            let crafted = Part {
+                data: other_encoder.next_part().data,
+                ..encoder.next_part()
+            };
+            assert!(matches!(
+                decoder.receive(&crafted),
+                Err(Error::InvalidChecksum)
+            ));
+            assert!(decoder.is_empty());
+            assert_eq!(decoder.message().unwrap(), None);
+
+            while !decoder.is_complete() {
+                decoder.receive(&encoder.next_part()).unwrap();
+            }
+            assert_eq!(decoder.message().unwrap(), Some(message.as_slice()));
+        }
+
+        let mut heapless_decoder: HeaplessDecoder<
+            MAX_MESSAGE_SIZE,
+            MAX_SEQUENCE_COUNT,
+            MAX_FRAGMENT_LEN,
+            MAX_SEQUENCE_COUNT,
+            MAX_SEQUENCE_COUNT,
+        > = HeaplessDecoder::new();
+        let mut decoder = Decoder::default();
+
+        test(&mut heapless_decoder);
+        test(&mut decoder);
     }
 
     #[test]
