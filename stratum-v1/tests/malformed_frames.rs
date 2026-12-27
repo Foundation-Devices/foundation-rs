@@ -235,3 +235,63 @@ async fn closed_connection_is_reported_after_the_buffered_frames() {
         ]
     );
 }
+
+/// Skipping a value recurses for every array and object inside it, so a frame
+/// that nests thousands of them used to overflow the stack.
+#[tokio::test]
+async fn deeply_nested_frame_is_rejected_not_overflowing_the_stack() {
+    const RX_LARGE: usize = 32 * 1024;
+    const DEPTH: usize = 5000;
+
+    let shapes = [
+        ("arrays", format!(r#"{{"x":{}"#, "[".repeat(DEPTH))),
+        ("objects", format!(r#"{{"x":{}"#, r#"{"":"#.repeat(DEPTH))),
+        // Closing brackets inside strings, which close nothing.
+        ("decoys", format!(r#"{{"x":{}"#, r#"["]","#.repeat(DEPTH))),
+        // The parser skips `1"` as one invalid value, so what follows is not
+        // inside a string, whatever the quotes suggest.
+        (
+            "stray quote",
+            format!(r#"{{"x":1","y":{}"#, "[".repeat(DEPTH)),
+        ),
+    ];
+    for (name, frame) in shapes {
+        let bytes = stream(&[frame.as_bytes(), SET_VERSION_MASK]);
+        let mut client: Client<_, RX_LARGE, TX> = Client::new(MockPool::new(&bytes));
+
+        assert_eq!(
+            poll_n(&mut client, 3).await,
+            vec![
+                Ok(None),
+                Err(Error::RpcBadRequest),
+                Ok(Some(Message::VersionMask(0x1fff_e000))),
+            ],
+            "{name}"
+        );
+    }
+}
+
+/// The limit is on the arrays and objects of the whole frame, these included:
+/// the frame itself and its `params`.
+#[tokio::test]
+async fn nesting_up_to_the_limit_is_accepted() {
+    let nested = |n: usize| {
+        format!(
+            r#"{{"id":null,"method":"mining.set_difficulty","params":[2.5],"x":{}{}}}"#,
+            "[".repeat(n),
+            "]".repeat(n)
+        )
+    };
+    let max = stratum_v1::limits::NESTING_MAX - 2;
+    let bytes = stream(&[nested(max).as_bytes(), nested(max + 1).as_bytes()]);
+    let mut client: Client<_, RX, TX> = Client::new(MockPool::new(&bytes));
+
+    assert_eq!(
+        poll_n(&mut client, 3).await,
+        vec![
+            Ok(None),
+            Ok(Some(Message::Difficulty(2.5))),
+            Err(Error::RpcBadRequest),
+        ]
+    );
+}
