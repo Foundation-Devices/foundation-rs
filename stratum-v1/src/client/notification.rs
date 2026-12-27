@@ -586,6 +586,26 @@ mod tests {
         );
     }
 
+    /// Like the responses, a notification can carry fields this client does not
+    /// know, such as the standard `jsonrpc`.
+    #[test]
+    fn test_unknown_keys_are_ignored() {
+        assert_eq!(
+            parse_set_difficulty(
+                br#"{"jsonrpc":"2.0","id":null,"method":"mining.set_difficulty","params":[2.5]}"#
+            ),
+            Ok(2.5)
+        );
+        assert_eq!(
+            parse_set_version_mask(
+                br#"{"id":null,"method":"mining.set_version_mask","params":["1fffe000"],"x":{"params":["0"]}}"#
+            ),
+            Ok(0x1fff_e000)
+        );
+        let resp = notify_sized("bf", 49, 100).replacen('{', r#"{"jsonrpc":"2.0","x":[1,[2]],"#, 1);
+        assert_eq!(parse_notify(resp.as_bytes()).unwrap().job_id.as_str(), "bf");
+    }
+
     #[test]
     fn test_parse_method() {
         assert_eq!(
