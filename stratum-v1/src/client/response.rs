@@ -75,6 +75,9 @@ impl<'de, R: Deserialize<'de>> Deserialize<'de> for Response<R> {
             Result,
             Error,
             Id,
+            // Pools add their own fields, such as `difficulty`, and some send
+            // the standard `jsonrpc`.
+            Unknown,
         }
 
         struct KeyVisitor;
@@ -84,7 +87,7 @@ impl<'de, R: Deserialize<'de>> Deserialize<'de> for Response<R> {
 
             #[inline]
             fn expecting(&self, formatter: &mut core::fmt::Formatter) -> core::fmt::Result {
-                formatter.write_str("Key must be a string and one of the following values: ['result', 'error', 'id']")
+                formatter.write_str("Key must be a string")
             }
 
             #[inline]
@@ -99,10 +102,7 @@ impl<'de, R: Deserialize<'de>> Deserialize<'de> for Response<R> {
                 } else if text.eq_ignore_ascii_case("id") {
                     Ok(Key::Id)
                 } else {
-                    Err(serde::de::Error::invalid_value(
-                        serde::de::Unexpected::Str(text),
-                        &self,
-                    ))
+                    Ok(Key::Unknown)
                 }
             }
         }
@@ -163,6 +163,9 @@ impl<'de, R: Deserialize<'de>> Deserialize<'de> for Response<R> {
                         },
                         Key::Id => {
                             id = map.next_value::<Option<u64>>()?;
+                        }
+                        Key::Unknown => {
+                            map.next_value::<de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -372,6 +375,8 @@ mod tests {
 
     use super::*;
 
+    extern crate std;
+
     #[test]
     fn test_parse_id() {
         let resp = br#"{"id": 1, "result": [ [ ["mining.set_difficulty", "b4b6693b72a50c7116db18d6497cac52"], ["mining.notify", "ae6812eb4cd7735a302a8a9dd95cf71f"]], "08000002", 4], "error": null}"#;
@@ -520,21 +525,62 @@ mod tests {
         );
     }
 
+    /// Pools add fields of their own to a response. They used to fail the whole
+    /// response: Mining-Dutch sends `difficulty` with every submit reply, so no
+    /// share was ever counted there.
+    #[test]
+    fn test_unknown_keys_are_ignored() {
+        // Mining-Dutch
+        let resp = br#"{"id":5,"result":true,"error":null,"difficulty":1000}"#;
+        assert_eq!(parse_submit(resp), Ok(true));
+        let resp =
+            br#"{"id":5,"result":null,"error":[20,"ntime out of range",null],"difficulty":1000}"#;
+        assert_eq!(
+            parse_submit(resp),
+            Err(Error::Pool {
+                code: 20,
+                message: hstring!(32, "ntime out of range"),
+                detail: None
+            })
+        );
+
+        let resp = br#"{"jsonrpc":"2.0","id":2,"result":true,"error":null}"#;
+        assert_eq!(parse_authorize(resp), Ok(true));
+        let resp = br#"{"id":1,"error":null,"jsonrpc":"2.0","result":[[["mining.notify","1"]],"e26e1928",4]}"#;
+        assert_eq!(parse_connect(resp).unwrap().extranonce2_size, 4);
+
+        // Whatever the value is, and wherever the key comes. The names of the
+        // known keys have no meaning inside an ignored value.
+        for value in [
+            "null",
+            "false",
+            "-1.5e3",
+            r#""a \"quoted\" } string""#,
+            "[]",
+            "{}",
+            r#"[1,[2,{"id":9}],"]"]"#,
+            r#"{"id":9,"result":false,"error":[1,"no",null]}"#,
+        ] {
+            for resp in [
+                std::format!(r#"{{"x":{value},"id":5,"result":true,"error":null}}"#),
+                std::format!(r#"{{"id":5,"x":{value},"result":true,"error":null}}"#),
+                std::format!(r#"{{"id":5,"result":true,"error":null,"x":{value}}}"#),
+            ] {
+                assert_eq!(parse_submit(resp.as_bytes()), Ok(true), "{resp}");
+            }
+        }
+
+        // An ignored key does not stand in for a missing result.
+        assert!(parse_submit(br#"{"id":5,"difficulty":1000}"#).is_err());
+    }
+
     /// Any serde error message over 64 bytes used to panic inside
-    /// `serde-json-core`'s error formatting. An unrecognized key reaches it
-    /// with room to spare, because the message embeds the whole "expected one
-    /// of" text — and the standard JSON-RPC `jsonrpc` field, which real pools
-    /// send, is an unrecognized key here.
+    /// `serde-json-core`'s error formatting, enabled by its
+    /// `custom-error-messages` feature. A result that is too short gets there:
+    /// the message names the expected type.
     #[test]
     fn test_long_deserializer_error_does_not_panic() {
-        let resp = br#"{"id":2,"result":true,"error":null,"jsonrpc":"2.0"}"#;
-        assert!(parse_authorize(resp).is_err());
-
-        let resp =
-            br#"{"id":2,"result":true,"error":null,"a-key-that-is-not-recognized-at-all":1}"#;
-        assert!(parse_submit(resp).is_err());
-
-        let resp = br#"{"id":1,"error":null,"jsonrpc":"2.0","result":[[["mining.notify","1"]],"e26e1928",4]}"#;
+        let resp = br#"{"id":1,"error":null,"result":[]}"#;
         assert!(parse_connect(resp).is_err());
     }
 

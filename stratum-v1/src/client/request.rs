@@ -45,7 +45,6 @@ pub(crate) enum ReqKind {
 ///- `P` - to specify type of `params` field, which is optional. Normally it should be collection of values or object. But choice is yours.
 ///- `T` - specifies textual type. By default it uses static buffer of 32 bytes, which is more than enough in normal cases.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Request<P> {
     #[serde(skip_serializing_if = "Option::is_none")]
