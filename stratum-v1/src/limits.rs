@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: © 2026 Foundation Devices, Inc. <hello@foundation.xyz>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Limits on peer-supplied values that are used to slice or resize a buffer.
+//! Limits on peer-supplied values that are used to slice or resize a buffer,
+//! and on the nesting of a frame ([`NESTING_MAX`]).
 //!
 //! Everything else the pool sends is bounded by the field types in the
 //! `heapless` build, and only by the frame (at most `RX_BUF_SIZE`) with `alloc`.
@@ -49,6 +50,30 @@ pub const COINB1_MAX: usize = 144;
 ///
 /// [`Work::coinb2`]: crate::Work::coinb2
 pub const COINB2_MAX: usize = 512;
+
+/// Maximum number of arrays and objects in one frame from the pool.
+///
+/// The JSON parser recurses for every array and object inside a value it
+/// skips, so without a limit a pool could overflow the stack with one frame.
+/// The largest message of the protocol, the subscribe response, has about five.
+///
+/// A frame over the limit is rejected with [`Error::RpcBadRequest`].
+pub const NESTING_MAX: usize = 32;
+
+/// Reject a frame with more than [`NESTING_MAX`] arrays and objects.
+///
+/// This counts every opening bracket, even in a string, rather than following
+/// the depth. The parser skips an invalid value without regard to the quotes in
+/// it, so the two could disagree on what is a string, and a pool could hide
+/// brackets from a depth count. The parser cannot recurse more often than there
+/// are opening brackets.
+pub(crate) fn check_nesting(frame: &[u8]) -> Result<()> {
+    let opened = frame.iter().filter(|&&c| c == b'[' || c == b'{').count();
+    if opened > NESTING_MAX {
+        return Err(Error::RpcBadRequest);
+    }
+    Ok(())
+}
 
 /// Reject `actual` unless it is exactly `expected`.
 pub(crate) fn check_exact(field: Field, actual: usize, expected: usize) -> Result<()> {

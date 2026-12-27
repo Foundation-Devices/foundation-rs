@@ -16,6 +16,8 @@
 //! fields are bounded by their types in the default `heapless` build. With
 //! `alloc` they are bounded only by the frame, which parsing always takes from
 //! the fixed-size receive buffer, so allocation stays within `RX_BUF_SIZE`.
+//! The arrays and objects of a frame are limited too, because parsing recurses
+//! on them.
 //!
 //! A frame that fails validation is consumed before its error is returned, so
 //! it cannot poison the frames behind it, and client state is left untouched.

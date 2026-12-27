@@ -7,6 +7,7 @@ mod redact;
 mod request;
 mod response;
 
+use crate::limits::check_nesting;
 use crate::{Error, Result};
 pub use job::Job;
 use job::JobCreator;
@@ -257,6 +258,11 @@ impl<C: Read + ReadReady + Write, const RX_BUF_SIZE: usize, const TX_BUF_SIZE: u
             // returning its error would make every later poll re-parse the same
             // bytes and fail the same way.
             start = stop + 1;
+            // Has to come before any parsing, which recurses on nested values.
+            if let Err(e) = check_nesting(line) {
+                warn!("Dropping a frame with too many arrays and objects");
+                fail!(e);
+            }
             // Replies to authorize and submit can echo the user back, so they are
             // classified like the requests before anything is logged.
             let parsed_id = response::parse_id(line);

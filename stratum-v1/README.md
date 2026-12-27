@@ -105,6 +105,8 @@ never a panic, in both the `heapless` and the `alloc` builds:
   (see the `limits` module);
 - a frame that fails to parse is consumed before its error is returned, so it
   cannot block the frames behind it, and the session state is left untouched;
+- a frame with more than 32 arrays and objects (`limits::NESTING_MAX`) is
+  rejected before it is parsed, so nested values cannot overflow the stack;
 - a frame longer than the receive buffer is dropped with `Error::LineTooLong`
   and the client resynchronizes on the next line;
 - frames that carry the pool credentials are never logged in full.

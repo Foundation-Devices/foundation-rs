@@ -76,7 +76,8 @@ pub enum Error {
         needed: usize,
     },
 
-    /// The RPC Request has a bad format
+    /// The RPC Request has a bad format, or a frame from the Pool has more
+    /// arrays and objects than [`NESTING_MAX`](crate::limits::NESTING_MAX)
     RpcBadRequest,
     /// The RPC Response is incoherent
     RpcResponseIncoherent,
