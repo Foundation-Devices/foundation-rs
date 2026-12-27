@@ -10,7 +10,7 @@ edition = "2021"
 homepage.workspace = true
 license = "GPL-3.0-or-later AND GPL-3.0-only"
 name = "stratum-v1"
-version = "0.7.0"
+version = "0.7.1"
 
 [dependencies]
 bitcoin_hashes = { version = "1.2", default-features = false }
@@ -24,8 +24,8 @@ serde = { workspace = true }
 # `custom-error-messages` is deliberately NOT enabled. It formats serde's error
 # text into a `heapless::String<64>` with `write!(..).unwrap()`, and serde's
 # Display impls ignore the `{:.64}` precision, so any error message over 64
-# bytes panics. Peer input reaches that path trivially: a response carrying the
-# standard `"jsonrpc"` field is enough. See SFT-7490.
+# bytes panics. Peer input reaches that path trivially: a subscribe response
+# with an empty result is enough. See SFT-7490.
 serde-json-core = { workspace = true }
 
 [target.'cfg(not(features = "alloc"))'.dependencies]
