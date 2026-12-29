@@ -329,7 +329,7 @@ pub fn encode_to_slice(data: &[u8], result: &mut [u8], style: Style) -> Result<u
         for word in encoder {
             debug_assert!(word.len() == 2);
 
-            if n >= result.len() {
+            if n + 2 > result.len() {
                 return Err(EncodeError::NotEnoughSpace);
             }
             result[n..n + 2].copy_from_slice(word);
@@ -347,6 +347,9 @@ pub fn encode_to_slice(data: &[u8], result: &mut [u8], style: Style) -> Result<u
         if let Some(first_word) = encoder.next() {
             debug_assert!(first_word.len() == 4);
 
+            if result.len() < 4 {
+                return Err(EncodeError::NotEnoughSpace);
+            }
             result[0..4].copy_from_slice(first_word);
             n += 4;
         } else {
@@ -356,7 +359,7 @@ pub fn encode_to_slice(data: &[u8], result: &mut [u8], style: Style) -> Result<u
         for word in encoder {
             debug_assert!(word.len() == 4);
 
-            if n + 5 >= result.len() {
+            if n + 5 > result.len() {
                 return Err(EncodeError::NotEnoughSpace);
             }
 
@@ -417,6 +420,38 @@ impl<'a> fmt::Display for Bytewords<'a> {
 mod tests {
     use super::*;
     use alloc::vec;
+
+    #[test]
+    fn encode_to_slice_accepts_exact_capacity() {
+        for input in [&[][..], &[0][..], &[0, 1, 2, 128, 255][..]] {
+            for style in [Style::Standard, Style::Uri, Style::Minimal] {
+                let expected = encode(input, style);
+                let mut output = vec![0; expected.len()];
+                assert_eq!(
+                    encode_to_slice(input, &mut output, style),
+                    Ok(expected.len())
+                );
+                assert_eq!(output, expected.as_bytes());
+            }
+        }
+    }
+
+    #[test]
+    fn encode_to_slice_rejects_every_short_capacity() {
+        for input in [&[][..], &[0][..], &[0, 1, 2, 128, 255][..]] {
+            for style in [Style::Standard, Style::Uri, Style::Minimal] {
+                let expected = encode(input, style);
+                for capacity in 0..expected.len() {
+                    let mut output = vec![0; capacity];
+                    assert_eq!(
+                        encode_to_slice(input, &mut output, style),
+                        Err(EncodeError::NotEnoughSpace),
+                        "style {style:?}, capacity {capacity}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn test_bytewords() {
