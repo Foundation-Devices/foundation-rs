@@ -57,6 +57,7 @@ impl<'b, C> Decode<'b, C> for CoinInfo {
                 Some(n) => len = Some(n - 1),
                 None => {
                     if d.datatype()? == Type::Break {
+                        d.skip()?;
                         break;
                     }
                 }

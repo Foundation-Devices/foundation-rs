@@ -257,6 +257,7 @@ impl<'b, C> Decode<'b, C> for Keys<'b> {
                 Some(n) => array_len = Some(n.saturating_sub(1)),
                 None => {
                     if d.datatype()? == Type::Break {
+                        d.skip()?;
                         break;
                     }
                 }
@@ -382,6 +383,53 @@ pub struct Multikey<'a> {
 pub mod tests {
     use super::*;
     use crate::registry::ECKey;
+
+    #[test]
+    fn indefinite_key_inside_indefinite_keys_keeps_every_cosigner() {
+        // wsh(sortedmulti(2, k1, k2, k3)) where the multikey map and the keys
+        // array are indefinite-length, and so is k2's map. A decoder that
+        // leaves k2's break byte in place ends the keys array on it and sees
+        // a 2-of-2 where every other wallet sees a 2-of-3.
+        const KEYS: [[u8; 33]; 3] = [[0x02; 33], [0x03; 33], [0x04; 33]];
+
+        let mut e = Encoder::new(alloc::vec::Vec::new());
+        e.tag(Terminal::TAG_WITNESS_SCRIPT_HASH).unwrap();
+        e.tag(Terminal::TAG_SORTED_MULTISIG).unwrap();
+        e.begin_map().unwrap().u8(1).unwrap().u8(2).unwrap();
+        e.u8(2).unwrap().begin_array().unwrap();
+        for (i, key) in KEYS.iter().enumerate() {
+            e.tag(ECKey::TAG).unwrap();
+            if i == 1 {
+                e.begin_map().unwrap().u8(3).unwrap().bytes(key).unwrap();
+                e.end().unwrap();
+            } else {
+                e.map(1).unwrap().u8(3).unwrap().bytes(key).unwrap();
+            }
+        }
+        e.end().unwrap().end().unwrap();
+        let cbor = e.into_writer();
+
+        let a: TerminalContext<8> = TerminalContext::new();
+        let mut d = Decoder::new(&cbor);
+        let decoded: Terminal = d.decode_with(&mut &a).unwrap();
+        assert_eq!(d.position(), cbor.len());
+
+        let Terminal::WitnessScriptHash(inner) = &decoded else {
+            panic!("expected wsh, got {decoded:?}");
+        };
+        let Terminal::SortedMultisig(multikey) = &**inner else {
+            panic!("expected sortedmulti, got {inner:?}");
+        };
+        assert_eq!(multikey.threshold, 2);
+        let keys: alloc::vec::Vec<_> = multikey.keys.iter().collect();
+        assert_eq!(keys.len(), KEYS.len());
+        for (key, expected) in keys.iter().zip(&KEYS) {
+            assert!(
+                matches!(key, Key::ECKey(k) if k.data == expected),
+                "{key:?}"
+            );
+        }
+    }
 
     #[test]
     fn deep_wrapper_nesting_is_rejected() {

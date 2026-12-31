@@ -41,6 +41,7 @@ impl<'b, C> Decode<'b, C> for ECKey<'b> {
                 Some(n) => len = Some(n - 1),
                 None => {
                     if d.datatype()? == Type::Break {
+                        d.skip()?;
                         break;
                     }
                 }

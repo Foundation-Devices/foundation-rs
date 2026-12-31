@@ -48,6 +48,7 @@ impl<'b, C> Decode<'b, C> for KeypathRef<'b> {
                 Some(n) => len = Some(n - 1),
                 None => {
                     if d.datatype()? == Type::Break {
+                        d.skip()?;
                         break;
                     }
                 }
@@ -183,8 +184,15 @@ impl<'a> PathComponents<'a> {
 
 impl<'b, C> Decode<'b, C> for PathComponents<'b> {
     fn decode(d: &mut Decoder<'b>, ctx: &mut C) -> Result<Self, Error> {
-        // Eat the array type bytes.
-        let mut array_len = d.array()?.map(|len| len / 2);
+        // Eat the array type bytes. Components are (child-number, hardened)
+        // pairs: an odd item count would leave the last item behind for the
+        // enclosing decoder to read as its next field.
+        let mut array_len = match d.array()? {
+            Some(len) if len % 2 != 0 => {
+                return Err(Error::message("odd number of path component items"))
+            }
+            len => len.map(|len| len / 2),
+        };
 
         // Clone the original decoder as the "starting point" of the
         // path components.
@@ -199,6 +207,7 @@ impl<'b, C> Decode<'b, C> for PathComponents<'b> {
                 Some(n) => array_len = Some(n.saturating_sub(1)),
                 None => {
                     if d.datatype()? == Type::Break {
+                        d.skip()?;
                         break;
                     }
                 }
@@ -393,4 +402,33 @@ pub enum ChildNumber {
     Number(u32),
     /// A range of child numbers.
     Range(Range<u32>),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn odd_path_component_count_is_rejected() {
+        // [44, true, 0]: 44' followed by a child number with no hardened flag.
+        const DEFINITE: &[u8] = &[0x83, 0x18, 0x2c, 0xf5, 0x00];
+        const INDEFINITE: &[u8] = &[0x9f, 0x18, 0x2c, 0xf5, 0x00, 0xff];
+
+        assert!(minicbor::decode::<PathComponents>(DEFINITE).is_err());
+        assert!(minicbor::decode::<PathComponents>(INDEFINITE).is_err());
+    }
+
+    #[test]
+    fn indefinite_components_keep_the_following_entries() {
+        // {_ 1: [_ 44, true], 2: 0x12345678}
+        const CBOR: &[u8] = &[
+            0xbf, 0x01, 0x9f, 0x18, 0x2c, 0xf5, 0xff, 0x02, 0x1a, 0x12, 0x34, 0x56, 0x78, 0xff,
+        ];
+
+        let mut d = Decoder::new(CBOR);
+        let keypath: KeypathRef = d.decode().unwrap();
+        assert_eq!(d.position(), CBOR.len());
+        assert_eq!(keypath.components.len(), 1);
+        assert_eq!(keypath.source_fingerprint, NonZeroU32::new(0x1234_5678));
+    }
 }

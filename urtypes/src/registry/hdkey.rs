@@ -182,6 +182,7 @@ impl<'b, C> Decode<'b, C> for MasterKey {
                 Some(n) => len = Some(n - 1),
                 None => {
                     if d.datatype()? == Type::Break {
+                        d.skip()?;
                         break;
                     }
                 }
@@ -282,6 +283,7 @@ impl<'b, C> Decode<'b, C> for DerivedKeyRef<'b> {
                 Some(n) => len = Some(n - 1),
                 None => {
                     if d.datatype()? == Type::Break {
+                        d.skip()?;
                         break;
                     }
                 }
