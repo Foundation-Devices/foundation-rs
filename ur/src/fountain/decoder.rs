@@ -661,11 +661,6 @@ pub enum Error {
     },
     /// Too many fragments.
     TooManyFragments,
-    /// Too many retained mixed parts.
-    ///
-    /// No longer returned: since 0.5.1 a full mixed-part store drops the
-    /// part instead. Kept so that matching on it still compiles.
-    TooManyMixedParts,
     /// The part queue is full.
     QueueFull,
     /// The part describes a message longer than the decoder's limit.
@@ -728,7 +723,6 @@ impl fmt::Display for Error {
             Error::NotEnoughSpace { needed, capacity } => {
                 write!(f, "Not enough space: needed {needed}, capacity {capacity}")?
             }
-            Error::TooManyMixedParts => write!(f, "Too many mixed parts")?,
             Error::QueueFull => write!(f, "Part queue is full")?,
             Error::TooManyFragments => write!(f, "Too many fragments for the current message")?,
             Error::SequenceCountTooLarge { count, limit } => write!(
